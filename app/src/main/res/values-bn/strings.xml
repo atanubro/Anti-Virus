@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SentinelGuard</string>
+    <string name="app_tagline">উন্নত সুরক্ষা। নিরাপদ ডিজিটাল জীবন।</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_scan">স্ক্যান</string>
+    <string name="nav_protection">সুরক্ষা</string>
+    <string name="nav_tools">টুলস</string>
+    <string name="nav_settings">সেটিংস</string>
+
+    <string name="smart_scan">স্মার্ট স্ক্যান</string>
+    <string name="quick_scan">দ্রুত স্ক্যান</string>
+    <string name="full_scan">সম্পূর্ণ ডিভাইস স্ক্যান</string>
+    <string name="deep_scan">ডিপ স্ক্যান</string>
+    <string name="custom_scan">কাস্টম ফাইল / ফোল্ডার</string>
+    <string name="app_scan">ইনস্টল করা অ্যাপ স্ক্যান</string>
+    <string name="apk_scan">APK ফাইল স্ক্যান</string>
+
+    <string name="status_protected">সুরক্ষিত</string>
+    <string name="status_attention">মনোযোগ প্রয়োজন</string>
+    <string name="status_at_risk">হুমকি শনাক্ত হয়েছে</string>
+    <string name="status_not_scanned">এখনো স্ক্যান করা হয়নি</string>
+
+    <string name="module_realtime">রিয়েল-টাইম শিল্ড</string>
+    <string name="module_internet">ইন্টারনেট সুরক্ষা</string>
+    <string name="module_firewall">নো-রুট ফায়ারওয়াল</string>
+    <string name="module_wifi">ওয়াই-ফাই সুরক্ষা</string>
+    <string name="module_privacy">গোপনীয়তা উপদেষ্টা</string>
+    <string name="module_ransomware">র‍্যানসমওয়্যার শিল্ড</string>
+    <string name="module_antiscam">অ্যান্টি-স্ক্যাম গার্ড</string>
+    <string name="module_audit">ডিভাইস অডিট</string>
+
+    <string name="btn_continue">চালিয়ে যান</string>
+    <string name="btn_skip">এড়িয়ে যান</string>
+    <string name="btn_get_started">শুরু করুন</string>
+    <string name="btn_pause">বিরতি</string>
+    <string name="btn_resume">পুনরায় শুরু</string>
+    <string name="btn_cancel">বাতিল</string>
+    <string name="btn_scan_again">আবার স্ক্যান করুন</string>
+    <string name="btn_quarantine">কোয়ারেন্টাইন</string>
+    <string name="btn_restore">পুনরুদ্ধার করুন</string>
+    <string name="btn_delete">মুছে ফেলুন</string>
+    <string name="btn_allowlist">বিশ্বস্ত তালিকায় যোগ করুন</string>
+    <string name="btn_uninstall">অ্যাপ আনইনস্টল</string>
+    <string name="btn_report_fp">ভুল সতর্কতা রিপোর্ট</string>
+    <string name="btn_export_pdf">PDF এক্সপোর্ট</string>
+    <string name="btn_export_csv">CSV এক্সপোর্ট</string>
+    <string name="btn_update_db">আপডেট পরীক্ষা করুন</string>
+    <string name="btn_unlock_biometric">বায়োমেট্রিক আনলক</string>
+
+    <string name="vpn_single_limitation_notice">Android সাধারণত এক সময়ে একটি সক্রিয় VPN পরিষেবার অনুমতি দেয়। SentinelGuard স্থানীয় VPN ব্যবহার করে এবং এনক্রিপ্ট করা HTTPS ট্র্যাফিক পড়ে না।</string>
+    <string name="package_visibility_notice">SentinelGuard Android প্যাকেজ ভিজিবিলিটি নিয়ম অনুযায়ী দৃশ্যমান অ্যাপ পরীক্ষা করে।</string>
+</resources>

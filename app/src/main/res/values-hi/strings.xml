@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SentinelGuard</string>
+    <string name="app_tagline">उन्नत सुरक्षा। सुरक्षित डिजिटल जीवन।</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_scan">स्कैन</string>
+    <string name="nav_protection">सुरक्षा</string>
+    <string name="nav_tools">उपकरण</string>
+    <string name="nav_settings">सेटिंग्स</string>
+
+    <string name="smart_scan">स्मार्ट स्कैन</string>
+    <string name="quick_scan">त्वरित स्कैन</string>
+    <string name="full_scan">पूर्ण डिवाइस स्कैन</string>
+    <string name="deep_scan">डीप स्कैन</string>
+    <string name="custom_scan">कस्टम फ़ाइल / फ़ोल्डर</string>
+    <string name="app_scan">इंस्टॉल किए गए ऐप्स स्कैन</string>
+    <string name="apk_scan">APK फ़ाइल स्कैन</string>
+
+    <string name="status_protected">सुरक्षित</string>
+    <string name="status_attention">ध्यान आवश्यक</string>
+    <string name="status_at_risk">खतरा मिला</string>
+    <string name="status_not_scanned">अभी तक स्कैन नहीं हुआ</string>
+
+    <string name="module_realtime">रियल-टाइम शील्ड</string>
+    <string name="module_internet">इंटरनेट सुरक्षा</string>
+    <string name="module_firewall">नो-रूट फ़ायरवॉल</string>
+    <string name="module_wifi">वाई-फ़ाई सुरक्षा</string>
+    <string name="module_privacy">गोपनीयता सलाहकार</string>
+    <string name="module_ransomware">रैंसमवेयर शील्ड</string>
+    <string name="module_antiscam">एंटी-स्कैम गार्ड</string>
+    <string name="module_audit">डिवाइस ऑडिट</string>
+
+    <string name="btn_continue">जारी रखें</string>
+    <string name="btn_skip">छोड़ें</string>
+    <string name="btn_get_started">शुरू करें</string>
+    <string name="btn_pause">रोकें</string>
+    <string name="btn_resume">पुनः शुरू करें</string>
+    <string name="btn_cancel">रद्द करें</string>
+    <string name="btn_scan_again">फिर से स्कैन करें</string>
+    <string name="btn_quarantine">क्वारंटाइन</string>
+    <string name="btn_restore">पुनर्स्थापित करें</string>
+    <string name="btn_delete">हटाएं</string>
+    <string name="btn_allowlist">विश्वसनीय सूची में जोड़ें</string>
+    <string name="btn_uninstall">ऐप अनइंस्टॉल करें</string>
+    <string name="btn_report_fp">गलत चेतावनी रिपोर्ट करें</string>
+    <string name="btn_export_pdf">PDF निर्यात करें</string>
+    <string name="btn_export_csv">CSV निर्यात करें</string>
+    <string name="btn_update_db">अपडेट जांचें</string>
+    <string name="btn_unlock_biometric">बायोमेट्रिक से अनलॉक करें</string>
+
+    <string name="vpn_single_limitation_notice">Android सामान्यतः एक समय में केवल एक सक्रिय VPN सेवा की अनुमति देता है। SentinelGuard स्थानीय ऑन-डिवाइस VPN का उपयोग करता है और एन्क्रिप्टेड HTTPS ट्रैफ़िक को नहीं पढ़ता।</string>
+    <string name="package_visibility_notice">SentinelGuard Android पैकेज दृश्यता नियमों के तहत उपलब्ध ऐप्स की जांच करता है।</string>
+</resources>
