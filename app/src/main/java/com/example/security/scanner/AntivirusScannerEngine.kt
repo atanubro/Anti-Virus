@@ -12,6 +12,7 @@ import com.example.data.local.AllowlistItemEntity
 import com.example.data.local.ScanRecordEntity
 import com.example.data.local.SecurityAlertEntity
 import com.example.data.local.SecurityDao
+import com.example.data.local.SecurityLogEntity
 import com.example.data.local.ThreatFindingEntity
 import com.example.data.local.ThreatSignatureEntity
 import com.example.data.preferences.ScanSensitivity
@@ -229,6 +230,7 @@ class AntivirusScannerEngine(
                         }
                         scannedCount++
                         updateProgress(mode, scannedCount, total, appLabel, findings, startTime)
+                        if (total <= 24) delay(45)
                     }
                 }
             }
@@ -240,9 +242,16 @@ class AntivirusScannerEngine(
         val confirmed = findings.count { it.classification == "CONFIRMED_THREAT" }
         val suspicious = findings.count { it.classification == "SUSPICIOUS" }
         val potential = findings.count { it.classification == "POTENTIAL_RISK" }
+        val threatTypes = findings.map { it.category }.distinct().joinToString(", ").ifBlank { "None" }
+        val finalStatus = when {
+            status == "CANCELLED" -> "CANCELLED"
+            confirmed > 0 -> "THREATS_FOUND"
+            suspicious > 0 -> "SUSPICIOUS"
+            else -> "CLEAN"
+        }
 
         val summary = when {
-            status == "CANCELLED" -> "Scan cancelled after $scannedCount items."
+            finalStatus == "CANCELLED" -> "Scan cancelled after $scannedCount items."
             confirmed > 0 -> "$confirmed confirmed threat(s), $suspicious suspicious, $potential potential risk(s)."
             suspicious > 0 -> "No confirmed malware; $suspicious suspicious finding(s) require review."
             potential > 0 -> "Clean of malware; $potential potential security risk(s) noted."
@@ -257,12 +266,30 @@ class AntivirusScannerEngine(
             confirmedThreats = confirmed,
             suspiciousCount = suspicious,
             potentialRiskCount = potential,
-            status = status,
-            summary = summary
+            status = finalStatus,
+            summary = summary,
+            threatTypes = threatTypes
         )
         val scanId = dao.insertScanRecord(record)
         if (findings.isNotEmpty()) {
             dao.insertThreats(findings.map { it.copy(scanId = scanId) })
+        }
+        if (finalStatus != "CANCELLED") {
+            dao.insertSecurityLog(
+                SecurityLogEntity(
+                    eventType = "SUCCESSFUL_SCAN",
+                    title = "${mode.displayName} Completed (${finalStatus.replace('_', ' ')})",
+                    target = "$scannedCount items checked • ${"%.1f".format(duration / 1000.0)}s",
+                    details = "$summary Threat types: $threatTypes",
+                    severity = when {
+                        confirmed > 0 -> "CRITICAL"
+                        suspicious > 0 -> "WARNING"
+                        else -> "SAFE"
+                    },
+                    scanId = scanId,
+                    timestamp = startTime
+                )
+            )
         }
         if (confirmed > 0 || suspicious > 0) {
             dao.insertSecurityAlert(

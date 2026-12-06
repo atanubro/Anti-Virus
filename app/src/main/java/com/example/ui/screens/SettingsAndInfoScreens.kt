@@ -1,11 +1,17 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,15 +19,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
@@ -47,15 +58,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.LocalHostActivity
 import com.example.data.preferences.ScanSchedule
 import com.example.data.preferences.ScanSensitivity
 import com.example.data.preferences.ThemeMode
+import com.example.security.realtime.SecurityNotificationManager
 import com.example.ui.components.GlassCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SentinelTopBar
+import com.example.ui.components.StatusPill
+import com.example.ui.components.WorkManagerScheduleCard
 import com.example.ui.theme.LocalSentinelColors
 import com.example.ui.viewmodel.SentinelViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SentinelViewModel,
@@ -66,8 +82,21 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostActivity = LocalHostActivity.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val scheduledWork by viewModel.scheduledScanWorkInfo.collectAsStateWithLifecycle()
+    val manualWork by viewModel.manualScanWorkInfo.collectAsStateWithLifecycle()
     val colors = LocalSentinelColors.current
+
+    fun requireAuthForSensitiveSetting(title: String, subtitle: String, action: () -> Unit) {
+        viewModel.biometricAuthService.verifySensitiveAction(
+            activity = hostActivity,
+            actionTitle = title,
+            actionSubtitle = subtitle,
+            onAuthorized = action,
+            onDenied = { msg -> viewModel.showMessage("Authentication required: $msg") }
+        )
+    }
 
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
@@ -98,7 +127,16 @@ fun SettingsScreen(
                         subtitle = "Automatically scans newly installed & updated applications",
                         checked = settings.realTimeProtectionEnabled,
                         tag = "setting_realtime_switch",
-                        onCheckedChange = { viewModel.toggleRealTimeProtection(it) }
+                        onCheckedChange = { enable ->
+                            if (!enable) {
+                                requireAuthForSensitiveSetting(
+                                    "Disable Real-Time Shield?",
+                                    "Verify identity to turn off real-time app protection"
+                                ) { viewModel.toggleRealTimeProtection(false) }
+                            } else {
+                                viewModel.toggleRealTimeProtection(true)
+                            }
+                        }
                     )
                     SettingToggleRow(
                         title = "Web & Anti-Phishing Shield",
@@ -123,30 +161,35 @@ fun SettingsScreen(
                     )
                     SettingToggleRow(
                         title = "Biometric App Lock",
-                        subtitle = "Require fingerprint, face, or device PIN when opening SentinelGuard",
+                        subtitle = "Require fingerprint, face, or device PIN when opening Protiron (প্রতিরন)",
                         checked = settings.biometricLockEnabled,
                         tag = "setting_biometric_switch",
-                        onCheckedChange = { viewModel.toggleBiometricLock(it) }
+                        onCheckedChange = { enable ->
+                            requireAuthForSensitiveSetting(
+                                if (enable) "Enable Biometric App Lock" else "Disable Biometric App Lock",
+                                "Verify your identity to update Protiron App Lock settings"
+                            ) { viewModel.toggleBiometricLock(enable) }
+                        }
                     )
                 }
             }
 
             // Scanner Schedule & Sensitivity
-            item { SectionHeader("Scanning Schedule & Sensitivity") }
+            item { SectionHeader("Periodic Background Scan (WorkManager)") }
+            item {
+                WorkManagerScheduleCard(
+                    settings = settings,
+                    scheduledWork = scheduledWork,
+                    manualWork = manualWork,
+                    onSelectSchedule = { viewModel.setScanSchedule(it) },
+                    onSetCustomIntervalHours = { viewModel.setCustomScanIntervalHours(it) },
+                    onSelectScanMode = { viewModel.setScheduledScanMode(it) },
+                    onUpdateConstraints = { charging, wifi -> viewModel.setScheduledScanConstraints(charging, wifi) },
+                    onTriggerManualBackgroundScan = { mode -> viewModel.triggerBackgroundScanNow(mode) }
+                )
+            }
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Automatic Background Scan (WorkManager)", style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ScanSchedule.entries.forEach { sched ->
-                            FilterChip(
-                                selected = settings.scanSchedule == sched,
-                                onClick = { viewModel.setScanSchedule(sched) },
-                                label = { Text(sched.name) }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text("Heuristic Scan Sensitivity", style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,14 +212,35 @@ fun SettingsScreen(
             item { SectionHeader("Theme & Language") }
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Color Theme", style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Appearance Mode", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = when (settings.themeMode) {
+                            ThemeMode.SYSTEM -> "Adapts automatically to your Android system setting (currently ${if (colors.isDark) "Dark" else "Light"})."
+                            ThemeMode.LIGHT -> "Always uses Protiron Ivory & Antique Gold Light theme."
+                            ThemeMode.DARK -> "Always uses Protiron Obsidian Black & Gold Dark theme."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeMode.entries.forEach { mode ->
+                            val icon = when (mode) {
+                                ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                ThemeMode.LIGHT -> Icons.Default.LightMode
+                                ThemeMode.DARK -> Icons.Default.DarkMode
+                            }
                             FilterChip(
                                 selected = settings.themeMode == mode,
                                 onClick = { viewModel.setThemeMode(mode) },
-                                label = { Text(mode.name) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(mode.label) },
                                 modifier = Modifier.testTag("theme_${mode.name.lowercase()}")
                             )
                         }
@@ -235,7 +299,12 @@ fun SettingsScreen(
                             }
                         }
                         Button(
-                            onClick = { showDeleteAllDialog = true },
+                            onClick = {
+                                requireAuthForSensitiveSetting(
+                                    "Authorize Data Erasure",
+                                    "Verify identity before deleting all locally stored security data"
+                                ) { showDeleteAllDialog = true }
+                            },
                             modifier = Modifier.fillMaxWidth().testTag("delete_all_local_data_btn"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.threatRed)
@@ -253,9 +322,9 @@ fun SettingsScreen(
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        InfoNavRow("How to Use SentinelGuard", Icons.Default.HelpOutline, "nav_how_to_use", onOpenHowToUse)
+                        InfoNavRow("How to Use Protiron (প্রতিরন)", Icons.Default.HelpOutline, "nav_how_to_use", onOpenHowToUse)
                         InfoNavRow("Privacy Policy & Play Data Safety", Icons.Default.Policy, "nav_privacy_policy", onOpenPrivacyPolicy)
-                        InfoNavRow("About Application & Feature Matrix", Icons.Default.Info, "nav_about", onOpenAbout)
+                        InfoNavRow("About Protiron & Feature Matrix", Icons.Default.Info, "nav_about", onOpenAbout)
                     }
                 }
             }
@@ -388,7 +457,7 @@ fun PrivacyPolicyScreen(onBack: () -> Unit) {
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
-    Scaffold(topBar = { SentinelTopBar("About SentinelGuard", "Version 1.0.0 • Architecture & Limits", onBack) }) { padding ->
+    Scaffold(topBar = { SentinelTopBar("About Protiron (প্রতিরন)", "Version 1.0.0 • Architecture & Limits", onBack) }) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
@@ -396,7 +465,7 @@ fun AboutScreen(onBack: () -> Unit) {
         ) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("SentinelGuard – Antivirus & Internet Security", style = MaterialTheme.typography.titleLarge)
+                    Text("Protiron (প্রতিরন) – Antivirus & Internet Security", style = MaterialTheme.typography.titleLarge)
                     Text("Advanced Protection. Safer Digital Life.", style = MaterialTheme.typography.bodySmall, color = LocalSentinelColors.current.cyanAccent)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Version: 1.0.0 (ARM64 & Universal Android 7.0–16 / Target SDK 36)", style = MaterialTheme.typography.bodySmall)

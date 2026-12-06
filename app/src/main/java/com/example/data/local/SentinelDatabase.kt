@@ -15,9 +15,11 @@ import androidx.room.RoomDatabase
         FirewallLogEntity::class,
         SecurityAlertEntity::class,
         VaultItemEntity::class,
-        ThreatSignatureEntity::class
+        ThreatSignatureEntity::class,
+        LockedAppEntity::class,
+        SecurityLogEntity::class
     ],
-    version = 1,
+    version = 3,
     exportSchema = false
 )
 abstract class SentinelDatabase : RoomDatabase() {

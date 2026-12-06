@@ -14,8 +14,9 @@ data class ScanRecordEntity(
     val confirmedThreats: Int,
     val suspiciousCount: Int,
     val potentialRiskCount: Int,
-    val status: String, // COMPLETED, CANCELLED
-    val summary: String
+    val status: String, // CLEAN, THREATS_FOUND, SUSPICIOUS, CANCELLED
+    val summary: String,
+    val threatTypes: String = "None"
 )
 
 @Entity(tableName = "threat_findings")
@@ -114,4 +115,26 @@ data class ThreatSignatureEntity(
     val severity: String,
     val description: String,
     val dbVersion: Int
+)
+
+@Entity(tableName = "locked_apps")
+data class LockedAppEntity(
+    @PrimaryKey val packageName: String,
+    val appName: String,
+    val isLocked: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "security_logs")
+data class SecurityLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val eventType: String, // BLOCKED_WEBSITE, BLOCKED_APP, SUCCESSFUL_SCAN
+    val title: String,
+    val target: String,
+    val details: String,
+    val severity: String, // CRITICAL, WARNING, SAFE
+    val originCountryCode: String = "",
+    val originRegionName: String = "",
+    val scanId: Long? = null,
+    val timestamp: Long = System.currentTimeMillis()
 )

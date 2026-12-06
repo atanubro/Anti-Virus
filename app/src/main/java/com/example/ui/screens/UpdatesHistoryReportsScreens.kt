@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,9 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.components.GlassCard
+import com.example.ui.components.GoldenCircuitBackdrop
+import com.example.ui.components.MonthlySecurityTrendChart
+import com.example.ui.components.ScanStatisticsAggregator
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SentinelTopBar
 import com.example.ui.components.StatusPill
+import com.example.ui.components.ThreatOriginWorldMapCard
 import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.LocalSentinelColors
 import com.example.ui.theme.MonoFontFamily
@@ -222,6 +227,11 @@ fun SecurityHistoryScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(scan.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
+                                    "Threat Types: ${scan.threatTypes.ifBlank { "None" }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (scan.threatTypes != "None" && scan.threatTypes.isNotBlank()) cColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
                                     "${formatTimestamp(scan.startedAt)} • ${scan.itemsScanned} items • ${"%.1f".format(scan.durationMs / 1000.0)}s",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -276,7 +286,19 @@ fun ReportsScreen(
     val scans by viewModel.scanHistory.collectAsStateWithLifecycle()
     val threats by viewModel.allThreats.collectAsStateWithLifecycle()
     val quarantine by viewModel.quarantineItems.collectAsStateWithLifecycle()
+    val globalThreatOrigins by viewModel.globalThreatOrigins.collectAsStateWithLifecycle()
     val colors = LocalSentinelColors.current
+
+    val monthlyPoints = remember(scans) {
+        ScanStatisticsAggregator.buildMonthlyTrend(scans = scans, monthsCount = 6)
+    }
+    val totalSafeVerified = remember(scans) {
+        scans.sumOf { (it.itemsScanned - it.confirmedThreats - it.suspiciousCount).coerceAtLeast(0) }
+    }
+    val totalFlagged = remember(scans) {
+        scans.sumOf { (it.confirmedThreats + it.suspiciousCount).coerceAtLeast(0) }
+    }
+    val resolvedThreats = remember(threats) { threats.count { it.isResolved } }
 
     val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) viewModel.exportReportPdf(uri)
@@ -285,62 +307,130 @@ fun ReportsScreen(
         if (uri != null) viewModel.exportReportCsv(uri)
     }
 
-    Scaffold(
-        topBar = {
-            SentinelTopBar(
-                title = "Security Reports",
-                subtitle = "Export native PDF & CSV security summaries",
-                onBack = onBack
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Current Device Security Snapshot", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SummaryStat("AUDIT SCORE", "${audit?.score ?: 0}/100", colors.cyanAccent)
-                        SummaryStat("TOTAL SCANS", "${scans.size}", MaterialTheme.colorScheme.onSurface)
-                        SummaryStat("FINDINGS", "${threats.size}", if (threats.any { !it.isResolved }) colors.warningAmber else colors.protectedGreen)
-                        SummaryStat("QUARANTINE", "${quarantine.size}", colors.warningAmber)
+    GoldenCircuitBackdrop {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                SentinelTopBar(
+                    title = "Statistics & Reports",
+                    subtitle = "Monthly threat trends & native PDF/CSV export",
+                    onBack = onBack
+                )
+            }
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // 1. Device Security Snapshot KPI Strip
+                item {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("statistics_snapshot_card"),
+                        borderColor = colors.accentGold.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = "Security Statistics Overview",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.brandTitle
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SummaryStat("AUDIT SCORE", "${audit?.score ?: 0}/100", colors.accentGold)
+                            SummaryStat("SAFE FILES", "$totalSafeVerified", colors.protectedGreen)
+                            SummaryStat("THREATS", "$totalFlagged", if (totalFlagged > 0) colors.threatRed else colors.protectedGreen)
+                            SummaryStat("SCANS", "${scans.size}", MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                 }
-            }
 
-            item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Export Reports", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Generated locally on-device using Android PdfDocument and standard CSV. Zero cloud upload.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { pdfExportLauncher.launch("SentinelGuard_Security_Report.pdf") },
-                            modifier = Modifier.weight(1f).height(50.dp).testTag("export_pdf_btn"),
-                            shape = RoundedCornerShape(14.dp)
+                // 2. Interactive Monthly Trend Chart: Scanned Threats vs. Safe Files
+                item {
+                    MonthlySecurityTrendChart(points = monthlyPoints)
+                }
+
+                // 3. Interactive Global Threat Origins World Map Overlay
+                item {
+                    ThreatOriginWorldMapCard(originStats = globalThreatOrigins)
+                }
+
+                // 3. Resolution & Quarantine Summary Card
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Threat Resolution Breakdown",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val totalDetected = threats.size
+                        val resolutionRatio = if (totalDetected > 0) resolvedThreats.toFloat() / totalDetected.toFloat() else 1f
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.btn_export_pdf))
+                            Text(
+                                text = "Resolved / Mitigated",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "$resolvedThreats of $totalDetected findings • ${quarantine.size} in Quarantine",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accentGold
+                            )
                         }
-                        OutlinedButton(
-                            onClick = { csvExportLauncher.launch("SentinelGuard_Security_Report.csv") },
-                            modifier = Modifier.weight(1f).height(50.dp).testTag("export_csv_btn"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Default.TableChart, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.btn_export_csv))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { resolutionRatio },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp),
+                            color = if (resolutionRatio >= 1f) colors.protectedGreen else colors.warningAmber
+                        )
+                    }
+                }
+
+                // 4. Native PDF & CSV Report Export
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("Export Reports", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Generated locally on-device using Android PdfDocument and standard CSV. Zero cloud upload.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { pdfExportLauncher.launch("Protiron_Security_Report.pdf") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("export_pdf_btn"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.btn_export_pdf))
+                            }
+                            OutlinedButton(
+                                onClick = { csvExportLauncher.launch("Protiron_Security_Report.csv") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("export_csv_btn"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Default.TableChart, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.btn_export_csv))
+                            }
                         }
                     }
                 }
@@ -350,7 +440,7 @@ fun ReportsScreen(
 }
 
 @Composable
-private fun SummaryStat(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+private fun SummaryStat(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge.copy(fontFamily = MonoFontFamily), color = color)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

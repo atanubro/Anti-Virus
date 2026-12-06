@@ -1,6 +1,6 @@
 {
-  "name": "SentinelGuard",
-  "description": "SentinelGuard – Antivirus & Internet Security. Advanced Protection. Safer Digital Life.",
+  "name": "Protiron (প্রতিরন)",
+  "description": "Protiron (প্রতিরন) – Antivirus, App Lock & Internet Security. Advanced Protection. Safer Digital Life.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

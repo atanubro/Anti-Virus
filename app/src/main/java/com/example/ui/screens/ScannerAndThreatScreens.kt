@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FolderOpen
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,14 +76,19 @@ import com.example.R
 import com.example.data.local.QuarantineItemEntity
 import com.example.data.local.ThreatFindingEntity
 import com.example.security.scanner.ScanMode
-import com.example.ui.components.AnimatedSecurityShieldGauge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.GoldGradientButton
+import com.example.ui.components.GoldenCircuitBackdrop
+import com.example.ui.components.GoldenRadarCircularScanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SecurityPosture
 import com.example.ui.components.SentinelTopBar
 import com.example.ui.components.StatusPill
+import com.example.ui.components.WorkManagerScheduleCard
 import com.example.ui.components.formatBytes
 import com.example.ui.components.formatTimestamp
+import com.example.ui.theme.GoldGlowLight
+import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalSentinelColors
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.viewmodel.SentinelViewModel
@@ -96,6 +105,8 @@ fun AntivirusScannerScreen(
     val quarantine by viewModel.quarantineItems.collectAsStateWithLifecycle()
     val latestScan by viewModel.latestScan.collectAsStateWithLifecycle()
     val sigCount by viewModel.signatureCount.collectAsStateWithLifecycle()
+    val scheduledWork by viewModel.scheduledScanWorkInfo.collectAsStateWithLifecycle()
+    val manualWork by viewModel.manualScanWorkInfo.collectAsStateWithLifecycle()
     val colors = LocalSentinelColors.current
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -236,6 +247,27 @@ fun AntivirusScannerScreen(
                 )
             }
 
+            // Customizable WorkManager Schedule & Manual Out-of-Schedule Scan
+            item { SectionHeader("Scheduled & Manual Background Scans") }
+
+            item {
+                WorkManagerScheduleCard(
+                    settings = settings,
+                    scheduledWork = scheduledWork,
+                    manualWork = manualWork,
+                    onSelectSchedule = { viewModel.setScanSchedule(it) },
+                    onSetCustomIntervalHours = { viewModel.setCustomScanIntervalHours(it) },
+                    onSelectScanMode = { viewModel.setScheduledScanMode(it) },
+                    onUpdateConstraints = { charging, wifi -> viewModel.setScheduledScanConstraints(charging, wifi) },
+                    onTriggerManualBackgroundScan = { mode -> viewModel.triggerBackgroundScanNow(mode) },
+                    onTriggerForegroundScan = {
+                        val mode = runCatching { ScanMode.valueOf(settings.scheduledScanMode) }.getOrDefault(ScanMode.QUICK)
+                        viewModel.startScan(mode)
+                        onNavigateLiveScan()
+                    }
+                )
+            }
+
             // Quick Actions: Quarantine, DB Updates, Last Results
             item { SectionHeader("Quarantine, Updates & Verification") }
 
@@ -353,6 +385,7 @@ fun LiveScanProgressScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             SentinelTopBar(
                 title = progress.mode.displayName,
@@ -361,123 +394,217 @@ fun LiveScanProgressScreen(
             )
         }
     ) { padding ->
-        LazyColumn(
+        GoldenCircuitBackdrop(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(padding)
         ) {
-            item {
-                AnimatedSecurityShieldGauge(
-                    score = (progress.progressFraction * 100).toInt(),
-                    posture = posture,
-                    isScanning = progress.isScanning && !progress.isPaused,
-                    progressFraction = progress.progressFraction,
-                    size = 200.dp
-                )
-            }
-
-            item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = progress.statusMessage,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    GoldenRadarCircularScanner(
+                        progressFraction = progress.progressFraction,
+                        isScanning = progress.isScanning && !progress.isPaused,
+                        posture = posture,
+                        size = 232.dp
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { progress.progressFraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        MetricColumn("SCANNED", "${progress.itemsScanned}/${progress.totalEstimatedItems.coerceAtLeast(progress.itemsScanned)}")
-                        MetricColumn("THREATS", "${progress.confirmedThreats}", if (progress.confirmedThreats > 0) colors.threatRed else colors.protectedGreen)
-                        MetricColumn("SUSPICIOUS", "${progress.suspiciousCount}", if (progress.suspiciousCount > 0) colors.warningAmber else MaterialTheme.colorScheme.onSurface)
-                        MetricColumn("ELAPSED", "${"%.1f".format(progress.elapsedMs / 1000.0)}s")
-                    }
                 }
-            }
 
-            // Controls: Pause/Resume/Cancel or View Full Results
-            item {
                 if (progress.isScanning) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { if (progress.isPaused) viewModel.resumeScan() else viewModel.pauseScan() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("scan_pause_resume_btn"),
-                            shape = RoundedCornerShape(14.dp)
+                    // Live current file/app path & telemetry (matches Protiron scanning screen)
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(if (progress.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (progress.isPaused) stringResource(R.string.btn_resume) else stringResource(R.string.btn_pause))
+                            Text(
+                                text = "Current file path",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.accentGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = progress.currentTarget.ifBlank { progress.statusMessage },
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Button(
-                            onClick = { viewModel.cancelScan() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("scan_cancel_btn"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.threatRed)
+                    }
+
+                    item {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            LinearProgressIndicator(
+                                progress = { progress.progressFraction },
+                                color = colors.accentGold,
+                                trackColor = colors.accentGold.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                MetricColumn("SCANNED", "${progress.itemsScanned}/${progress.totalEstimatedItems.coerceAtLeast(progress.itemsScanned)}")
+                                MetricColumn("THREATS", "${progress.confirmedThreats}", if (progress.confirmedThreats > 0) colors.threatRed else colors.protectedGreen)
+                                MetricColumn("SUSPICIOUS", "${progress.suspiciousCount}", if (progress.suspiciousCount > 0) colors.warningAmber else MaterialTheme.colorScheme.onSurface)
+                                MetricColumn("ELAPSED", "${"%.1f".format(progress.elapsedMs / 1000.0)}s")
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Default.Cancel, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.btn_cancel))
+                            OutlinedButton(
+                                onClick = { if (progress.isPaused) viewModel.resumeScan() else viewModel.pauseScan() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("scan_pause_resume_btn"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.6f))
+                            ) {
+                                Icon(
+                                    if (progress.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = null,
+                                    tint = colors.accentGold
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (progress.isPaused) stringResource(R.string.btn_resume) else stringResource(R.string.btn_pause),
+                                    color = colors.accentGoldText
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.cancelScan() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("scan_cancel_btn"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, colors.accentGold)
+                            ) {
+                                Icon(Icons.Default.Cancel, contentDescription = null, tint = colors.accentGold)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Stop Scan", color = colors.accentGoldText, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Button(
-                            onClick = { onOpenResults(progress.lastCompletedScanId ?: -1L) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("view_scan_results_btn"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text("View Full Results")
+                    // Completion summary + verified inspection checklist + DONE golden button
+                    item {
+                        val headline = if (progress.confirmedThreats == 0) {
+                            "Scanning Complete - 0 Threats Found"
+                        } else {
+                            "Scanning Complete - ${progress.confirmedThreats} Threat(s) Found"
                         }
-                        OutlinedButton(
-                            onClick = { viewModel.startScan(progress.mode) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp),
-                            shape = RoundedCornerShape(14.dp)
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (progress.confirmedThreats > 0) colors.threatRed else colors.brandTitle,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    item {
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            borderColor = colors.accentGold.copy(alpha = 0.45f)
                         ) {
-                            Text(stringResource(R.string.btn_scan_again))
+                            ScanCheckRow(icon = Icons.Default.VerifiedUser, label = "App permissions & heuristics")
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            ScanCheckRow(icon = Icons.Default.InsertDriveFile, label = "Installed packages (${progress.itemsScanned} checked)")
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            ScanCheckRow(icon = Icons.Default.FolderOpen, label = "Sandbox & signature verification")
+                        }
+                    }
+
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GoldGradientButton(
+                                text = "DONE",
+                                onClick = { onOpenResults(progress.lastCompletedScanId ?: -1L) },
+                                pillShape = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("view_scan_results_btn")
+                            )
+                            OutlinedButton(
+                                onClick = { viewModel.startScan(progress.mode) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.55f))
+                            ) {
+                                Text(stringResource(R.string.btn_scan_again), color = colors.accentGoldText)
+                            }
                         }
                     }
                 }
-            }
 
-            if (progress.liveFindings.isNotEmpty()) {
-                item { SectionHeader("Detected Items (${progress.liveFindings.size})") }
-                items(progress.liveFindings) { finding ->
-                    ThreatRowCard(finding = finding, onClick = {
-                        if (finding.id > 0) onOpenThreatDetails(finding.id)
-                        else onOpenResults(progress.lastCompletedScanId ?: -1L)
-                    })
+                if (progress.liveFindings.isNotEmpty()) {
+                    item { SectionHeader("Detected Items (${progress.liveFindings.size})") }
+                    items(progress.liveFindings) { finding ->
+                        ThreatRowCard(finding = finding, onClick = {
+                            if (finding.id > 0) onOpenThreatDetails(finding.id)
+                            else onOpenResults(progress.lastCompletedScanId ?: -1L)
+                        })
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ScanCheckRow(icon: ImageVector, label: String) {
+    val accent = LocalSentinelColors.current.accentGold
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = "Checked",
+            tint = accent,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

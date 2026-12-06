@@ -16,6 +16,7 @@ import com.example.data.preferences.ThemeMode
 
 @Immutable
 data class SentinelExtendedColors(
+    val isDark: Boolean,
     val protectedGreen: Color,
     val protectedContainer: Color,
     val warningAmber: Color,
@@ -23,55 +24,84 @@ data class SentinelExtendedColors(
     val threatRed: Color,
     val threatContainer: Color,
     val cyanAccent: Color,
+    val brandTitle: Color,
+    val accentGold: Color,
+    val accentGoldText: Color,
+    val goldBright: Color,
+    val goldDeep: Color,
+    val goldInk: Color,
+    val radarDiscFill: Color,
+    val radarCenterText: Color,
     val cardBorder: Color,
-    val glassSurface: Color
+    val glassSurface: Color,
+    val circuitLine: Color
 )
 
 private val DarkExtendedColors = SentinelExtendedColors(
+    isDark = true,
     protectedGreen = EmeraldProtected,
-    protectedContainer = Color(0xFF0B352A),
+    protectedContainer = EmeraldSurfaceDark,
     warningAmber = AmberWarning,
-    warningContainer = Color(0xFF3E2406),
+    warningContainer = AmberSurfaceDark,
     threatRed = CrimsonThreat,
-    threatContainer = Color(0xFF441016),
-    cyanAccent = ElectricCyan,
-    cardBorder = CyberBorder,
-    glassSurface = Color(0xCC152238)
+    threatContainer = CrimsonSurfaceDark,
+    cyanAccent = GoldPrimary,
+    brandTitle = GoldGlowLight,
+    accentGold = GoldPrimary,
+    accentGoldText = GoldGlowLight,
+    goldBright = GoldGlowLight,
+    goldDeep = GoldDeep,
+    goldInk = GoldInkDark,
+    radarDiscFill = Color(0xFF0E1015),
+    radarCenterText = Color(0xFFFFF4D2),
+    cardBorder = GoldBorderSubtle,
+    glassSurface = Color(0xE6141821),
+    circuitLine = Color(0x33D4AF37)
 )
 
 private val LightExtendedColors = SentinelExtendedColors(
-    protectedGreen = Color(0xFF059669),
-    protectedContainer = Color(0xFFD1FAE5),
-    warningAmber = Color(0xFFD97706),
+    isDark = false,
+    protectedGreen = Color(0xFF15803D),
+    protectedContainer = Color(0xFFDCFCE7),
+    warningAmber = Color(0xFFB45309),
     warningContainer = Color(0xFFFEF3C7),
     threatRed = Color(0xFFDC2626),
     threatContainer = Color(0xFFFEE2E2),
-    cyanAccent = LightCyanSecondary,
-    cardBorder = Color(0xFFCBD5E1),
-    glassSurface = Color(0xF0FFFFFF)
+    cyanAccent = LightBluePrimary,
+    brandTitle = Color(0xFF6B4704),
+    accentGold = Color(0xFF9A6B12),
+    accentGoldText = Color(0xFF5C3B03),
+    goldBright = GoldPrimary,
+    goldDeep = Color(0xFF7A530B),
+    goldInk = Color(0xFF1F1604),
+    radarDiscFill = Color(0xFFFDF8EC),
+    radarCenterText = Color(0xFF211705),
+    cardBorder = Color(0xFFD9CBA8),
+    glassSurface = Color(0xF5FFFFFF),
+    circuitLine = Color(0x2EB8860B)
 )
 
 val LocalSentinelColors = staticCompositionLocalOf { DarkExtendedColors }
 
 private val SentinelDarkColorScheme = darkColorScheme(
-    primary = ElectricCyan,
-    onPrimary = Color(0xFF001F29),
-    primaryContainer = Color(0xFF0C3559),
-    onPrimaryContainer = IceBlueTint,
-    secondary = CyberBlue,
-    onSecondary = Color.White,
-    secondaryContainer = ElevatedGraphite,
-    onSecondaryContainer = Color(0xFFDCEBFF),
+    primary = GoldPrimary,
+    onPrimary = GoldInkDark,
+    primaryContainer = GoldContainerDark,
+    onPrimaryContainer = GoldGlowLight,
+    secondary = GoldWarm,
+    onSecondary = GoldInkDark,
+    secondaryContainer = CharcoalElevated,
+    onSecondaryContainer = Color(0xFFF5E6C0),
     tertiary = EmeraldProtected,
     onTertiary = Color(0xFF022C22),
-    background = DeepAbyssNavy,
-    onBackground = Color(0xFFF1F5F9),
-    surface = MidnightSlate,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = GlassGraphite,
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = CyberBorder,
-    outlineVariant = Color(0xFF1E2D45),
+    background = ObsidianBlack,
+    onBackground = Color(0xFFF8F4EA),
+    surface = CarbonSurface,
+    onSurface = Color(0xFFF8F4EA),
+    surfaceVariant = CharcoalCard,
+    onSurfaceVariant = Color(0xFFA8A090),
+    outline = GoldBorderSubtle,
+    outlineVariant = Color(0xFF292418),
     error = CrimsonThreat,
     onError = Color.White,
     errorContainer = CrimsonSurfaceDark,
@@ -81,13 +111,13 @@ private val SentinelDarkColorScheme = darkColorScheme(
 private val SentinelLightColorScheme = lightColorScheme(
     primary = LightBluePrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF0B2948),
+    primaryContainer = Color(0xFFFAF0D7),
+    onPrimaryContainer = Color(0xFF3B2804),
     secondary = LightCyanSecondary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = Color(0xFF059669),
+    secondaryContainer = Color(0xFFF5E8C8),
+    onSecondaryContainer = Color(0xFF422E06),
+    tertiary = Color(0xFF15803D),
     onTertiary = Color.White,
     background = LightIceBackground,
     onBackground = LightInkPrimary,
@@ -95,8 +125,8 @@ private val SentinelLightColorScheme = lightColorScheme(
     onSurface = LightInkPrimary,
     surfaceVariant = LightCardVariant,
     onSurfaceVariant = LightInkSecondary,
-    outline = Color(0xFFCBD5E1),
-    outlineVariant = Color(0xFFE2E8F0),
+    outline = Color(0xFFD6C7A3),
+    outlineVariant = Color(0xFFEAE2CE),
     error = Color(0xFFDC2626),
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
@@ -112,16 +142,20 @@ val SentinelShapes = Shapes(
 )
 
 @Composable
-fun SentinelGuardTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
-    content: @Composable () -> Unit
-) {
-    val isDark = when (themeMode) {
+fun resolveDarkTheme(themeMode: ThemeMode): Boolean {
+    return when (themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+}
 
+@Composable
+fun SentinelGuardTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    content: @Composable () -> Unit
+) {
+    val isDark = resolveDarkTheme(themeMode)
     val colorScheme = if (isDark) SentinelDarkColorScheme else SentinelLightColorScheme
     val extended = if (isDark) DarkExtendedColors else LightExtendedColors
 

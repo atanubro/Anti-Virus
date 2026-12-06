@@ -5,8 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,11 +66,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
+import com.example.LocalHostActivity
 import com.example.R
+import com.example.security.auth.BiometricAuthRequest
+import com.example.security.auth.BiometricAuthResult
+import com.example.security.auth.BiometricAuthService
 import com.example.ui.components.GlassCard
+import com.example.ui.components.GoldGlowingPadlockEmblem
+import com.example.ui.components.GoldGradientButton
+import com.example.ui.components.GoldenCircuitBackdrop
+import com.example.ui.components.ProtironGoldShieldCrest
+import com.example.ui.components.SecurityPosture
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.DeepAbyssNavy
+import com.example.ui.theme.GoldGlowLight
+import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalSentinelColors
 import kotlinx.coroutines.delay
 
@@ -87,31 +95,10 @@ fun SplashScreen(
         if (onboardingCompleted) onNavigateDashboard() else onNavigateOnboarding()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(DeepAbyssNavy)
+    GoldenCircuitBackdrop(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_cyber_shield_hero_1796373849651),
-            contentDescription = "SentinelGuard security backdrop",
-            contentScale = ContentScale.Crop,
-            alpha = 0.42f,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            DeepAbyssNavy.copy(alpha = 0.4f),
-                            DeepAbyssNavy.copy(alpha = 0.88f),
-                            DeepAbyssNavy
-                        )
-                    )
-                )
-        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -121,31 +108,31 @@ fun SplashScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_launcher_shield_1796373847599),
-                contentDescription = "SentinelGuard Emblem",
-                modifier = Modifier
-                    .size(112.dp)
-                    .clip(RoundedCornerShape(28.dp))
+            ProtironGoldShieldCrest(
+                posture = SecurityPosture.PROTECTED,
+                size = 188.dp
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+            val colors = LocalSentinelColors.current
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displayMedium,
-                color = Color.White
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.brandTitle,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.app_tagline),
                 style = MaterialTheme.typography.bodyLarge,
-                color = LocalSentinelColors.current.cyanAccent,
+                color = colors.accentGold,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(18.dp))
             Text(
-                text = "ANTIVIRUS  •  NO-ROOT FIREWALL  •  PRIVACY GUARD",
+                text = "ANTIVIRUS  •  APP LOCK  •  INTERNET SECURITY",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF94A3B8),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }
@@ -219,7 +206,7 @@ fun OnboardingScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "SentinelGuard",
+                text = "Protiron (প্রতিরন)",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -466,7 +453,7 @@ fun PermissionSetupScreen(
                     .testTag("complete_permission_setup_btn"),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Enter SentinelGuard Dashboard", style = MaterialTheme.typography.labelLarge)
+                Text("Enter Protiron Dashboard", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -521,81 +508,67 @@ fun BiometricLockGate(
     onAuthenticated: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostActivity = LocalHostActivity.current
+    val biometricService = remember(context) { BiometricAuthService(context) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     fun triggerPrompt() {
-        val activity = context as? FragmentActivity
+        val activity = hostActivity
         if (activity == null) {
             onAuthenticated()
             return
         }
-        val bm = BiometricManager.from(context)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        if (bm.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            // Device has no biometric or screen lock enrolled — allow unlock gracefully while warning user
-            onAuthenticated()
-            return
-        }
-        val executor = ContextCompat.getMainExecutor(context)
-        val prompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+        biometricService.authenticate(
+            activity = activity,
+            request = BiometricAuthRequest(
+                title = title,
+                subtitle = subtitle,
+                allowDeviceCredential = true
+            )
+        ) { result ->
+            when (result) {
+                is BiometricAuthResult.Succeeded -> {
+                    errorText = null
                     onAuthenticated()
                 }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    errorText = errString.toString()
+                is BiometricAuthResult.Unavailable -> {
+                    // Device has no biometric or lock screen enrolled — allow access gracefully
+                    onAuthenticated()
                 }
-                override fun onAuthenticationFailed() {
-                    errorText = "Authentication not recognized. Try again."
+                is BiometricAuthResult.FailedAttempt -> {
+                    errorText = result.message
+                }
+                is BiometricAuthResult.CancelledOrError -> {
+                    errorText = result.message
                 }
             }
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle(subtitle)
-            .setAllowedAuthenticators(authenticators)
-            .build()
-        prompt.authenticate(info)
+        }
     }
 
     LaunchedEffect(Unit) {
         triggerPrompt()
     }
 
-    Box(
+    GoldenCircuitBackdrop(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
+        val colors = LocalSentinelColors.current
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
+                .widthIn(max = 420.dp),
+            borderColor = colors.accentGold.copy(alpha = 0.55f)
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Locked",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                GoldGlowingPadlockEmblem(size = 104.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = colors.brandTitle, textAlign = TextAlign.Center)
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     subtitle,
@@ -613,19 +586,14 @@ fun BiometricLockGate(
                     )
                 }
                 Spacer(modifier = Modifier.height(20.dp))
-                Button(
+                GoldGradientButton(
+                    text = stringResource(R.string.btn_unlock_biometric).uppercase(),
+                    icon = Icons.Default.Fingerprint,
                     onClick = { triggerPrompt() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("biometric_unlock_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors()
-                ) {
-                    Icon(Icons.Default.Fingerprint, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.btn_unlock_biometric), fontWeight = FontWeight.SemiBold)
-                }
+                        .testTag("biometric_unlock_button")
+                )
             }
         }
     }

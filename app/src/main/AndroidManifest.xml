@@ -30,6 +30,11 @@
         <intent>
             <action android:name="android.accessibilityservice.AccessibilityService" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application
@@ -60,6 +65,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Real-time incoming URL phishing scanner for HTTP/HTTPS links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
         </activity>
 
         <!-- Local No-Root Firewall & Safe DNS VpnService (explicit user consent required) -->
@@ -75,6 +88,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="local_no_root_firewall_and_dns_security_filtering" />
         </service>
+
+        <!-- Real-Time Incoming URL Phishing Guard Service -->
+        <service
+            android:name=".security.web.UrlPhishingGuardService"
+            android:exported="false" />
 
         <!-- Real-Time Installed/Updated App Monitor -->
         <receiver

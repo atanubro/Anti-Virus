@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SentinelGuard"
+rootProject.name = "Protiron"
 
 include(":app")

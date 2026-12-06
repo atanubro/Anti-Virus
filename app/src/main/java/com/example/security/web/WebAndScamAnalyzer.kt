@@ -3,6 +3,8 @@ package com.example.security.web
 import android.net.Uri
 import com.example.data.local.FirewallLogEntity
 import com.example.data.local.SecurityDao
+import com.example.data.local.SecurityLogEntity
+import com.example.security.logs.ThreatOriginAndLogAggregator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -284,12 +286,25 @@ class WebAndScamAnalyzer(private val dao: SecurityDao) {
         }
 
         if (verdict == VerdictLevel.DANGEROUS || verdict == VerdictLevel.SUSPICIOUS) {
+            val hostOrTarget = host.ifBlank { trimmed.take(64) }
+            val originHub = ThreatOriginAndLogAggregator.inferOriginHub(hostOrTarget, category, reasons.first())
             dao.insertFirewallLog(
                 FirewallLogEntity(
-                    target = host.ifBlank { trimmed.take(64) },
+                    target = hostOrTarget,
                     action = if (verdict == VerdictLevel.DANGEROUS) "BLOCKED" else "FLAGGED",
                     reason = reasons.first(),
                     protocol = "WEB/URL"
+                )
+            )
+            dao.insertSecurityLog(
+                SecurityLogEntity(
+                    eventType = "BLOCKED_WEBSITE",
+                    title = "Blocked Malicious Website: $hostOrTarget",
+                    target = normalized.ifBlank { trimmed },
+                    details = "$category (Risk $finalScore/100) — ${reasons.first()}",
+                    severity = if (verdict == VerdictLevel.DANGEROUS) "CRITICAL" else "WARNING",
+                    originCountryCode = originHub.code,
+                    originRegionName = originHub.regionName
                 )
             )
         }

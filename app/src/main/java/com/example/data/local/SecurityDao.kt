@@ -13,6 +13,12 @@ interface SecurityDao {
     @Query("SELECT * FROM scan_records ORDER BY startedAt DESC")
     fun observeScanRecords(): Flow<List<ScanRecordEntity>>
 
+    @Query("SELECT * FROM scan_records ORDER BY startedAt DESC LIMIT :limit")
+    fun observeRecentScanHistory(limit: Int = 10): Flow<List<ScanRecordEntity>>
+
+    @Query("SELECT * FROM scan_records ORDER BY startedAt DESC")
+    suspend fun getScanRecordsSnapshot(): List<ScanRecordEntity>
+
     @Query("SELECT * FROM scan_records ORDER BY startedAt DESC LIMIT 1")
     fun observeLatestScan(): Flow<ScanRecordEntity?>
 
@@ -140,6 +146,9 @@ interface SecurityDao {
     @Query("SELECT * FROM threat_signatures")
     suspend fun getAllSignatures(): List<ThreatSignatureEntity>
 
+    @Query("SELECT * FROM threat_signatures")
+    fun observeAllSignatures(): Flow<List<ThreatSignatureEntity>>
+
     @Query("SELECT * FROM threat_signatures WHERE sigType = :type")
     suspend fun getSignaturesByType(type: String): List<ThreatSignatureEntity>
 
@@ -154,4 +163,30 @@ interface SecurityDao {
 
     @Query("DELETE FROM threat_signatures")
     suspend fun clearSignatures()
+
+    // App Lock protected applications
+    @Query("SELECT * FROM locked_apps ORDER BY updatedAt DESC")
+    fun observeLockedApps(): Flow<List<LockedAppEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLockedApp(item: LockedAppEntity)
+
+    @Query("DELETE FROM locked_apps WHERE packageName = :packageName")
+    suspend fun deleteLockedApp(packageName: String)
+
+    @Query("DELETE FROM locked_apps")
+    suspend fun clearLockedApps()
+
+    // Unified Security Logs (Blocked Websites, Blocked Apps, Successful Security Scans)
+    @Query("SELECT * FROM security_logs ORDER BY timestamp DESC LIMIT 300")
+    fun observeSecurityLogs(): Flow<List<SecurityLogEntity>>
+
+    @Query("SELECT * FROM security_logs WHERE eventType = :eventType ORDER BY timestamp DESC LIMIT 200")
+    fun observeSecurityLogsByType(eventType: String): Flow<List<SecurityLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSecurityLog(log: SecurityLogEntity): Long
+
+    @Query("DELETE FROM security_logs")
+    suspend fun clearSecurityLogs()
 }

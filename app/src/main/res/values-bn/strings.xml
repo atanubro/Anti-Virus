@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SentinelGuard</string>
+    <string name="app_name">Protiron (প্রতিরন)</string>
     <string name="app_tagline">উন্নত সুরক্ষা। নিরাপদ ডিজিটাল জীবন।</string>
     <string name="nav_home">হোম</string>
     <string name="nav_scan">স্ক্যান</string>
+    <string name="nav_privacy">গোপনীয়তা</string>
     <string name="nav_protection">সুরক্ষা</string>
     <string name="nav_tools">টুলস</string>
     <string name="nav_settings">সেটিংস</string>
@@ -29,6 +30,7 @@
     <string name="module_ransomware">র‍্যানসমওয়্যার শিল্ড</string>
     <string name="module_antiscam">অ্যান্টি-স্ক্যাম গার্ড</string>
     <string name="module_audit">ডিভাইস অডিট</string>
+    <string name="module_battery">ব্যাটারি অপটিমাইজেশন</string>
 
     <string name="btn_continue">চালিয়ে যান</string>
     <string name="btn_skip">এড়িয়ে যান</string>

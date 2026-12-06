@@ -13,6 +13,7 @@ object SentinelRoutes {
     // 5 Primary Bottom Navigation Destinations
     @Serializable data object Dashboard
     @Serializable data object Scanner
+    @Serializable data object PrivacyDashboard
     @Serializable data object Protection
     @Serializable data object Tools
     @Serializable data object Settings
@@ -24,6 +25,8 @@ object SentinelRoutes {
     @Serializable data object Quarantine
 
     // Protection Modules
+    @Serializable data object AppLock
+    @Serializable data object BatteryOptimization
     @Serializable data object InternetSecurity
     @Serializable data object Firewall
     @Serializable data object WifiSecurity
@@ -33,9 +36,13 @@ object SentinelRoutes {
     @Serializable data object QrScanner
     @Serializable data object DeviceAudit
     @Serializable data object RansomwareShield
+    @Serializable data object SecurityAdvisor
+    @Serializable data object SmartCleanup
+    @Serializable data object VpnConfig
 
     // Tools, Updates, Reports, History & Info
     @Serializable data object DatabaseUpdates
+    @Serializable data object SecurityLogs
     @Serializable data object SecurityHistory
     @Serializable data object Reports
     @Serializable data object HowToUse

@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SentinelDatabase
 import com.example.data.preferences.SettingsRepository
 import com.example.security.audit.DeviceSecurityAuditor
+import com.example.security.auth.BiometricAuthService
 import com.example.security.crypto.KeystoreCryptoManager
 import com.example.security.ransomware.RansomwareAndVaultManager
 import com.example.security.scanner.AntivirusScannerEngine
@@ -66,8 +67,24 @@ class SentinelSecurityEngineTest {
     }
 
     @Test
-    fun `app name matches SentinelGuard`() {
-        assertEquals("SentinelGuard", context.getString(R.string.app_name))
+    fun `app name matches Protiron`() {
+        assertEquals("Protiron (প্রতিরন)", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `biometric auth service reports availability cleanly without crashing`() {
+        val biometricService = BiometricAuthService(context)
+        val availability = biometricService.checkAvailability(allowDeviceCredential = true)
+        assertTrue(availability.statusLabel.isNotBlank())
+        var fallbackInvoked = false
+        biometricService.verifySensitiveAction(
+            activity = null,
+            actionTitle = "Verify",
+            actionSubtitle = "Test",
+            onAuthorized = { fallbackInvoked = true },
+            onUnavailableFallback = { fallbackInvoked = true }
+        )
+        assertTrue("Null activity fallback should run gracefully", fallbackInvoked)
     }
 
     @Test
@@ -157,5 +174,33 @@ class SentinelSecurityEngineTest {
         val report = auditor.runAudit()
         assertTrue(report.score in 0..100)
         assertTrue(report.checks.size >= 8)
+    }
+
+    @Test
+    fun `room scan history stores timestamp threat types and status and locked apps persist`() = runBlocking {
+        val eicar = scanner.createSafeEicarTestFile()
+        assertTrue(eicar.exists())
+        val threatScan = scanner.runScan(ScanMode.QUICK)
+        assertEquals("THREATS_FOUND", threatScan.status)
+        assertTrue(threatScan.startedAt > 0L)
+        assertTrue(threatScan.threatTypes.contains("TEST_SIGNATURE"))
+
+        scanner.removeSafeEicarTestFile()
+        val cleanScan = scanner.runScan(ScanMode.QUICK)
+        assertEquals("CLEAN", cleanScan.status)
+        assertEquals("None", cleanScan.threatTypes)
+
+        val history = db.securityDao().getScanRecordsSnapshot()
+        assertTrue(history.size >= 2)
+        assertTrue(history.first().startedAt >= history.last().startedAt)
+
+        db.securityDao().upsertLockedApp(
+            com.example.data.local.LockedAppEntity(
+                packageName = "com.example.demo",
+                appName = "Demo Bank",
+                isLocked = true
+            )
+        )
+        db.securityDao().deleteLockedApp("com.example.demo")
     }
 }

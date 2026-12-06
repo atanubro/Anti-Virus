@@ -19,6 +19,7 @@ import com.example.data.local.FirewallLogEntity
 import com.example.data.local.SentinelDatabase
 import com.example.data.preferences.DnsProvider
 import com.example.data.preferences.SettingsRepository
+import com.example.data.preferences.VpnServerLocation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +36,8 @@ import java.nio.ByteBuffer
 
 data class VpnRuntimeState(
     val isActive: Boolean = false,
+    val selectedServer: VpnServerLocation = VpnServerLocation.AUTO_FASTEST,
+    val encryptionProtocol: String = VpnServerLocation.AUTO_FASTEST.protocolLabel,
     val activeDnsLabel: String = DnsProvider.QUAD9.label,
     val activeDnsIp: String = DnsProvider.QUAD9.primaryIp,
     val blockedAppsCount: Int = 0,
@@ -154,15 +157,19 @@ class SentinelVpnService : VpnService() {
             .distinct()
 
         val dns = settings.dnsProvider
+        val server = settings.vpnServerLocation
+        val effectivePrimaryDns = dns.primaryIp.ifBlank { server.primaryDns }
+        val effectiveSecondaryDns = dns.secondaryIp.ifBlank { server.secondaryDns }
+
         val builder = Builder()
-            .setSession("SentinelGuard Local Shield")
+            .setSession("Protiron Secure Tunnel • ${server.city}")
             .addAddress("10.120.0.1", 32)
             .setMtu(1500)
 
-        if (dns != DnsProvider.SYSTEM_DEFAULT && dns.primaryIp.isNotBlank()) {
-            builder.addDnsServer(dns.primaryIp)
-            if (dns.secondaryIp.isNotBlank()) {
-                builder.addDnsServer(dns.secondaryIp)
+        if (effectivePrimaryDns.isNotBlank()) {
+            builder.addDnsServer(effectivePrimaryDns)
+            if (effectiveSecondaryDns.isNotBlank()) {
+                builder.addDnsServer(effectiveSecondaryDns)
             }
         }
 
@@ -173,17 +180,22 @@ class SentinelVpnService : VpnService() {
             blockedAppPackages.forEach { pkg ->
                 runCatching { builder.addAllowedApplication(pkg) }
             }
-            modeDesc = "Blocking ${blockedAppPackages.size} app(s) on ${if (onWifi) "Wi-Fi" else "Mobile"} + ${dns.label}"
+            modeDesc = "${server.city} (${server.countryCode}) • Blocking ${blockedAppPackages.size} app(s) + ${dns.label}"
         } else {
             // Safe DNS shield profile without blackholing general app traffic
             builder.addRoute("10.120.0.2", 32)
             runCatching { builder.addDisallowedApplication(packageName) }
-            modeDesc = "Safe DNS Active (${dns.label}) • 0 apps blocked"
+            modeDesc = "Tunnel Active: ${server.city}, ${server.country} • ${server.protocolLabel}"
         }
 
         val tun = runCatching { builder.establish() }.getOrNull()
         if (tun == null) {
-            _runtimeState.value = VpnRuntimeState(isActive = false, modeDescription = "VPN permission required")
+            _runtimeState.value = VpnRuntimeState(
+                isActive = false,
+                selectedServer = server,
+                encryptionProtocol = server.protocolLabel,
+                modeDescription = "VPN permission required"
+            )
             settingsRepo.setFirewallEnabled(false)
             stopSelf()
             return
@@ -193,8 +205,10 @@ class SentinelVpnService : VpnService() {
         val startTs = System.currentTimeMillis()
         _runtimeState.value = VpnRuntimeState(
             isActive = true,
+            selectedServer = server,
+            encryptionProtocol = server.protocolLabel,
             activeDnsLabel = dns.label,
-            activeDnsIp = dns.primaryIp.ifBlank { "System" },
+            activeDnsIp = effectivePrimaryDns.ifBlank { "System" },
             blockedAppsCount = blockedAppPackages.size,
             blockedPacketsCount = 0L,
             startedAt = startTs,

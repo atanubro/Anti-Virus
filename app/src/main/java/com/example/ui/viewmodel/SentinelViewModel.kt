@@ -2,27 +2,46 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.SentinelGuardApplication
 import com.example.data.local.AllowlistItemEntity
 import com.example.data.local.FirewallLogEntity
 import com.example.data.local.FirewallRuleEntity
+import com.example.data.local.LockedAppEntity
 import com.example.data.local.QuarantineItemEntity
 import com.example.data.local.ScanRecordEntity
 import com.example.data.local.SecurityAlertEntity
+import com.example.data.local.SecurityLogEntity
 import com.example.data.local.ThreatFindingEntity
+import com.example.data.local.ThreatSignatureEntity
 import com.example.data.local.VaultItemEntity
 import com.example.data.preferences.DnsProvider
 import com.example.data.preferences.ScanSchedule
 import com.example.data.preferences.ScanSensitivity
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserSettings
+import com.example.data.preferences.VpnServerLocation
+import com.example.security.advisor.AdvisorResponse
+import com.example.security.advisor.AdvisorScanContext
+import com.example.security.advisor.ThreatRemediationPlan
 import com.example.security.apps.InstalledAppSecurityInfo
 import com.example.security.apps.PrivacyCategorySummary
 import com.example.security.audit.DeviceAuditReport
+import com.example.security.battery.BatteryOptimizationReport
+import com.example.security.cleanup.CleanupItem
+import com.example.security.cleanup.SmartCleanupEngine
+import com.example.security.cleanup.SmartCleanupReport
+import com.example.security.health.SecurityHealthReport
+import com.example.security.health.SecurityHealthScoreCalculator
+import com.example.security.logs.SecurityLogItem
+import com.example.security.logs.ThreatOriginAndLogAggregator
+import com.example.security.logs.ThreatOriginNodeStats
+import androidx.work.WorkInfo
 import com.example.security.ransomware.RansomwareAuditSummary
 import com.example.security.realtime.ScheduledScanWorker
+import com.example.security.realtime.SecurityNotificationManager
 import com.example.security.scanner.ScanMode
 import com.example.security.scanner.ScanProgressState
 import com.example.security.threatintel.DbUpdateResult
@@ -34,22 +53,42 @@ import com.example.security.vpn.VpnRuntimeState
 import com.example.security.web.QrAnalysisResult
 import com.example.security.web.ScamAnalysisResult
 import com.example.security.web.UrlAnalysisResult
+import com.example.security.web.UrlGuardState
+import com.example.security.web.UrlPhishingGuardService
+import com.example.security.wifi.NetworkMonitorState
 import com.example.security.wifi.WifiSecurityReport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+sealed interface AdvisorUiState {
+    data object Idle : AdvisorUiState
+    data object Loading : AdvisorUiState
+    data class Success(val response: AdvisorResponse) : AdvisorUiState
+    data class Error(val message: String) : AdvisorUiState
+}
+
+sealed interface ThreatRemediationUiState {
+    data object Loading : ThreatRemediationUiState
+    data class Success(val plan: ThreatRemediationPlan) : ThreatRemediationUiState
+    data class Error(val message: String) : ThreatRemediationUiState
+}
+
 class SentinelViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SentinelGuardApplication
+    val biometricAuthService = app.biometricAuthService
     private val dao = app.database.securityDao()
     private val settingsRepo = app.settingsRepository
     private val scanner = app.scannerEngine
@@ -60,6 +99,12 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
     private val appAnalyzer = app.appAndPrivacyAnalyzer
     private val ransomwareVault = app.ransomwareAndVaultManager
     private val toolsEngine = app.securityToolsEngine
+    private val batteryAnalyzer = app.batteryOptimizationAnalyzer
+    private val networkMonitor = app.realTimeNetworkMonitor
+    private val advisorRepository = app.securityAdvisorRepository
+    private val cleanupEngine = app.smartCleanupEngine
+
+    val isLiveGeminiAdvisorEnabled: Boolean = advisorRepository.isLiveGeminiEnabled
 
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
@@ -69,8 +114,16 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
 
     val scanProgress: StateFlow<ScanProgressState> = scanner.progress
     val vpnState: StateFlow<VpnRuntimeState> = SentinelVpnService.runtimeState
+    val networkMonitorState: StateFlow<NetworkMonitorState> = networkMonitor.state
+    val urlGuardState: StateFlow<UrlGuardState> = UrlPhishingGuardService.state
 
     val scanHistory: StateFlow<List<ScanRecordEntity>> = dao.observeScanRecords()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentScanHistory: StateFlow<List<ScanRecordEntity>> = dao.observeRecentScanHistory(10)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val lockedApps: StateFlow<List<LockedAppEntity>> = dao.observeLockedApps()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val latestScan: StateFlow<ScanRecordEntity?> = dao.observeLatestScan()
@@ -97,11 +150,48 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
     val securityAlerts: StateFlow<List<SecurityAlertEntity>> = dao.observeSecurityAlerts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val securityLogs: StateFlow<List<SecurityLogEntity>> = dao.observeSecurityLogs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allSignatures: StateFlow<List<ThreatSignatureEntity>> = dao.observeAllSignatures()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val unifiedSecurityLogs: StateFlow<List<SecurityLogItem>> = combine(
+        securityLogs,
+        scanHistory,
+        firewallLogs,
+        firewallRules,
+        allThreats
+    ) { dbLogs, scans, fwLogs, fwRules, threats ->
+        ThreatOriginAndLogAggregator.buildUnifiedSecurityLogs(dbLogs, scans, fwLogs, fwRules, threats)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val globalThreatOrigins: StateFlow<List<ThreatOriginNodeStats>> = combine(
+        allThreats,
+        unifiedSecurityLogs,
+        allSignatures
+    ) { threats, logs, sigs ->
+        ThreatOriginAndLogAggregator.buildGlobalThreatOriginStats(threats, logs, sigs)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        ThreatOriginAndLogAggregator.buildGlobalThreatOriginStats(emptyList(), emptyList(), emptyList())
+    )
+
     val vaultItems: StateFlow<List<VaultItemEntity>> = dao.observeVaultItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val signatureCount: StateFlow<Int> = dao.observeSignatureCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val scheduledScanWorkInfo: StateFlow<WorkInfo?> = ScheduledScanWorker.observeScheduledWorkInfo(app)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val manualScanWorkInfo: StateFlow<WorkInfo?> = ScheduledScanWorker.observeManualWorkInfo(app)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val auditedPrivacyApps: StateFlow<Set<String>> = settingsRepo.auditedPrivacyAppsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     // Module-specific live state
     private val _deviceAudit = MutableStateFlow<DeviceAuditReport?>(null)
@@ -121,6 +211,12 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
 
     private val _isLoadingApps = MutableStateFlow(false)
     val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+    private val _batteryReport = MutableStateFlow<BatteryOptimizationReport?>(null)
+    val batteryReport: StateFlow<BatteryOptimizationReport?> = _batteryReport.asStateFlow()
+
+    private val _isAnalyzingBattery = MutableStateFlow(false)
+    val isAnalyzingBattery: StateFlow<Boolean> = _isAnalyzingBattery.asStateFlow()
 
     private val _urlResult = MutableStateFlow<UrlAnalysisResult?>(null)
     val urlResult: StateFlow<UrlAnalysisResult?> = _urlResult.asStateFlow()
@@ -166,6 +262,50 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
 
     private val _incomingSharedText = MutableStateFlow<String?>(null)
     val incomingSharedText: StateFlow<String?> = _incomingSharedText.asStateFlow()
+
+    private val _advisorUiState = MutableStateFlow<AdvisorUiState>(AdvisorUiState.Idle)
+    val advisorUiState: StateFlow<AdvisorUiState> = _advisorUiState.asStateFlow()
+
+    private val _threatRemediationStates = MutableStateFlow<Map<String, ThreatRemediationUiState>>(emptyMap())
+    val threatRemediationStates: StateFlow<Map<String, ThreatRemediationUiState>> = _threatRemediationStates.asStateFlow()
+
+    private val _cleanupReport = MutableStateFlow<SmartCleanupReport?>(null)
+    val cleanupReport: StateFlow<SmartCleanupReport?> = _cleanupReport.asStateFlow()
+
+    private val _isScanningCleanup = MutableStateFlow(false)
+    val isScanningCleanup: StateFlow<Boolean> = _isScanningCleanup.asStateFlow()
+
+    val securityHealthReport: StateFlow<SecurityHealthReport> = combine(
+        combine(activeThreats, _installedApps, auditedPrivacyApps) { threats, apps, audited ->
+            Triple(threats, apps, audited)
+        },
+        combine(_deviceAudit, settings, vpnState) { audit, cfg, vpn ->
+            Triple(audit, cfg, vpn)
+        }
+    ) { (threats, apps, audited), (audit, cfg, vpn) ->
+        SecurityHealthScoreCalculator.calculate(
+            activeThreats = threats,
+            installedApps = apps,
+            auditedPrivacyApps = audited,
+            deviceAudit = audit,
+            settings = cfg,
+            vpnActive = vpn.isActive
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        SecurityHealthScoreCalculator.calculate(
+            activeThreats = emptyList(),
+            installedApps = emptyList(),
+            auditedPrivacyApps = emptySet(),
+            deviceAudit = null,
+            settings = UserSettings(),
+            vpnActive = false
+        )
+    )
+
+    private var lastPickedPhotoUris: List<Uri> = emptyList()
+    private var lastSafCleanupUri: Uri? = null
 
     private var activeScanJob: Job? = null
 
@@ -225,6 +365,149 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleWebShield(enabled: Boolean) = viewModelScope.launch {
         settingsRepo.setWebShield(enabled)
+        if (enabled) {
+            UrlPhishingGuardService.startService(app)
+            showMessage("Real-Time URL Phishing Guard started.")
+        } else {
+            UrlPhishingGuardService.stopService(app)
+            showMessage("Real-Time URL Phishing Guard paused.")
+        }
+    }
+
+    fun toggleUrlPhishingGuardService(enabled: Boolean) = toggleWebShield(enabled)
+
+    fun scanIncomingUrlInRealTime(url: String, source: String = "Manual Access") {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) {
+            showMessage("Enter a valid URL to scan.")
+            return
+        }
+        UrlPhishingGuardService.submitIncomingUrl(app, trimmed, source)
+    }
+
+    fun dismissUrlPhishingWarning() {
+        UrlPhishingGuardService.dismissWarning()
+    }
+
+    fun consumeSafeUrlToOpen() {
+        UrlPhishingGuardService.consumeSafeUrl()
+    }
+
+    fun requestSecurityAdvice(userQuestion: String? = null) {
+        viewModelScope.launch {
+            _advisorUiState.value = AdvisorUiState.Loading
+            try {
+                val cfg = settings.value
+                val wifiRisk = (networkMonitor.state.value.latestReport ?: _wifiReport.value)?.riskLevel?.name ?: "UNKNOWN"
+                val context = AdvisorScanContext(
+                    recentScans = recentScanHistory.value,
+                    activeThreats = activeThreats.value,
+                    deviceAuditScore = _deviceAudit.value?.score ?: computeCompositeSecurityScore(),
+                    wifiRiskLabel = wifiRisk,
+                    highRiskPrivacyAppsCount = _installedApps.value.count { it.riskLevel == "HIGH" },
+                    realTimeShieldEnabled = cfg.realTimeProtectionEnabled,
+                    biometricLockEnabled = cfg.biometricLockEnabled
+                )
+                val response = advisorRepository.generatePersonalizedAdvice(context, userQuestion)
+                _advisorUiState.value = AdvisorUiState.Success(response)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SentinelViewModel", "Gemini Security Advisor timed out", e)
+                _advisorUiState.value = AdvisorUiState.Error("Gemini Security Advisor timed out. Please check your connection and retry.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("SentinelViewModel", "Gemini Security Advisor failed", e)
+                _advisorUiState.value = AdvisorUiState.Error(e.localizedMessage ?: "Unable to generate security advice right now.")
+            }
+        }
+    }
+
+    fun requestThreatRemediation(entry: SecurityLogItem, forceRefresh: Boolean = false) {
+        val existing = _threatRemediationStates.value[entry.id]
+        if (!forceRefresh && (existing is ThreatRemediationUiState.Loading || existing is ThreatRemediationUiState.Success)) {
+            return
+        }
+        viewModelScope.launch {
+            _threatRemediationStates.value = _threatRemediationStates.value + (entry.id to ThreatRemediationUiState.Loading)
+            try {
+                val plan = advisorRepository.generateThreatRemediation(entry)
+                _threatRemediationStates.value = _threatRemediationStates.value + (entry.id to ThreatRemediationUiState.Success(plan))
+            } catch (e: TimeoutCancellationException) {
+                Log.e("SentinelViewModel", "Gemini threat remediation timed out for ${entry.id}", e)
+                _threatRemediationStates.value = _threatRemediationStates.value + (
+                    entry.id to ThreatRemediationUiState.Error("Gemini remediation timed out. Tap Retry to try again.")
+                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("SentinelViewModel", "Gemini threat remediation failed for ${entry.id}", e)
+                _threatRemediationStates.value = _threatRemediationStates.value + (
+                    entry.id to ThreatRemediationUiState.Error(
+                        e.localizedMessage ?: "Unable to fetch Gemini remediation steps right now."
+                    )
+                    )
+            }
+        }
+    }
+
+    // --- Smart Cleanup (Junk Files, Cache & Duplicate Photos) ---
+    fun refreshSmartCleanup() = viewModelScope.launch {
+        _isScanningCleanup.value = true
+        val prevFreed = _cleanupReport.value?.lastFreedBytes ?: 0L
+        val report = cleanupEngine.scanStorage(
+            pickedPhotoUris = lastPickedPhotoUris,
+            safFolderUri = lastSafCleanupUri
+        )
+        _cleanupReport.value = report.copy(lastFreedBytes = prevFreed)
+        _isScanningCleanup.value = false
+    }
+
+    fun scanPhotosForDuplicates(uris: List<Uri>) = viewModelScope.launch {
+        lastPickedPhotoUris = uris
+        _isScanningCleanup.value = true
+        val prevFreed = _cleanupReport.value?.lastFreedBytes ?: 0L
+        val report = cleanupEngine.scanStorage(
+            pickedPhotoUris = lastPickedPhotoUris,
+            safFolderUri = lastSafCleanupUri
+        )
+        _cleanupReport.value = report.copy(lastFreedBytes = prevFreed)
+        _isScanningCleanup.value = false
+        val dupCount = report.duplicateGroups.sumOf { it.duplicates.size }
+        showMessage(
+            if (dupCount > 0) "Checked ${uris.size} photo(s): found $dupCount exact duplicate(s)."
+            else "Checked ${uris.size} photo(s): no exact duplicates found."
+        )
+    }
+
+    fun scanSafFolderForCleanup(treeUri: Uri) = viewModelScope.launch {
+        lastSafCleanupUri = treeUri
+        _isScanningCleanup.value = true
+        val prevFreed = _cleanupReport.value?.lastFreedBytes ?: 0L
+        val report = cleanupEngine.scanStorage(
+            pickedPhotoUris = lastPickedPhotoUris,
+            safFolderUri = lastSafCleanupUri
+        )
+        _cleanupReport.value = report.copy(lastFreedBytes = prevFreed)
+        _isScanningCleanup.value = false
+        showMessage("Folder scanned: found ${report.items.size} reclaimable item(s).")
+    }
+
+    fun executeSmartCleanup(itemsToClean: List<CleanupItem>) = viewModelScope.launch {
+        _isScanningCleanup.value = true
+        val result = cleanupEngine.cleanSelectedItems(itemsToClean)
+        val prevFreed = _cleanupReport.value?.lastFreedBytes ?: 0L
+        val refreshed = cleanupEngine.scanStorage(
+            pickedPhotoUris = lastPickedPhotoUris,
+            safFolderUri = lastSafCleanupUri
+        )
+        _cleanupReport.value = refreshed.copy(lastFreedBytes = prevFreed + result.bytesFreed)
+        _isScanningCleanup.value = false
+        val msg = when {
+            result.deletedCount > 0 -> "Cleaned ${result.deletedCount} file(s), freed ${SmartCleanupEngine.formatBytes(result.bytesFreed)}."
+            result.readOnlyClearedCount > 0 -> "Reviewed ${result.readOnlyClearedCount} Photo Picker duplicate(s). Select their folder via 'Scan Folder' to delete directly."
+            else -> "Selected storage categories are already clean."
+        }
+        showMessage(msg)
     }
 
     fun toggleRansomwareShield(enabled: Boolean) = viewModelScope.launch {
@@ -240,13 +523,77 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
         if (!enabled) _appUnlocked.value = true
     }
 
+    fun toggleLockedApp(packageName: String, appName: String, locked: Boolean) = viewModelScope.launch {
+        if (locked) {
+            dao.upsertLockedApp(LockedAppEntity(packageName = packageName, appName = appName, isLocked = true))
+        } else {
+            dao.deleteLockedApp(packageName)
+        }
+    }
+
     fun toggleAutoUpdateDb(enabled: Boolean) = viewModelScope.launch {
         settingsRepo.setAutoUpdateDb(enabled)
     }
 
     fun setScanSchedule(schedule: ScanSchedule) = viewModelScope.launch {
         settingsRepo.setScanSchedule(schedule)
-        ScheduledScanWorker.applySchedule(app, schedule)
+        val cfg = settings.value
+        ScheduledScanWorker.applySchedule(
+            context = app,
+            schedule = schedule,
+            customIntervalHours = cfg.customScanIntervalHours,
+            requiresCharging = cfg.scheduledRequiresCharging,
+            requiresUnmeteredWifi = cfg.scheduledRequiresUnmeteredWifi
+        )
+        val msg = when (schedule) {
+            ScanSchedule.OFF -> "Periodic background scans paused."
+            ScanSchedule.CUSTOM -> "Custom background scan scheduled (Every ${cfg.customScanIntervalHours}h)."
+            else -> "Background security scan scheduled (${schedule.label})."
+        }
+        showMessage(msg)
+        refreshBatteryOptimization()
+    }
+
+    fun setCustomScanIntervalHours(hours: Int) = viewModelScope.launch {
+        val clamped = hours.coerceIn(1, 720)
+        settingsRepo.setCustomScanIntervalHours(clamped)
+        settingsRepo.setScanSchedule(ScanSchedule.CUSTOM)
+        val cfg = settings.value
+        ScheduledScanWorker.applySchedule(
+            context = app,
+            schedule = ScanSchedule.CUSTOM,
+            customIntervalHours = clamped,
+            requiresCharging = cfg.scheduledRequiresCharging,
+            requiresUnmeteredWifi = cfg.scheduledRequiresUnmeteredWifi
+        )
+        showMessage("Custom scan frequency set to every ${clamped}h.")
+        refreshBatteryOptimization()
+    }
+
+    fun setScheduledScanMode(mode: ScanMode) = viewModelScope.launch {
+        settingsRepo.setScheduledScanMode(mode.name)
+        showMessage("Background scan depth set to ${mode.name.lowercase().replaceFirstChar { it.uppercase() }}.")
+    }
+
+    fun setScheduledScanConstraints(requiresCharging: Boolean, requiresUnmeteredWifi: Boolean) = viewModelScope.launch {
+        settingsRepo.setScheduledScanConstraints(requiresCharging, requiresUnmeteredWifi)
+        val cfg = settings.value
+        ScheduledScanWorker.applySchedule(
+            context = app,
+            schedule = cfg.scanSchedule,
+            customIntervalHours = cfg.customScanIntervalHours,
+            requiresCharging = requiresCharging,
+            requiresUnmeteredWifi = requiresUnmeteredWifi
+        )
+        showMessage("Updated WorkManager scan constraints.")
+    }
+
+    fun triggerBackgroundScanNow(scanMode: ScanMode? = null) {
+        val effectiveMode = scanMode ?: runCatching {
+            ScanMode.valueOf(settings.value.scheduledScanMode)
+        }.getOrDefault(ScanMode.QUICK)
+        ScheduledScanWorker.enqueueImmediateBackgroundScan(app, effectiveMode)
+        showMessage("Manual ${effectiveMode.name.lowercase()} background scan queued outside the automatic schedule.")
     }
 
     fun setScanSensitivity(sensitivity: ScanSensitivity) = viewModelScope.launch {
@@ -257,6 +604,16 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
         settingsRepo.setDnsProvider(provider)
         if (vpnState.value.isActive) {
             SentinelVpnService.startOrRefresh(app)
+        }
+    }
+
+    fun setVpnServerLocation(location: VpnServerLocation) = viewModelScope.launch {
+        settingsRepo.setVpnServerLocation(location)
+        if (vpnState.value.isActive) {
+            SentinelVpnService.startOrRefresh(app)
+            showMessage("Switched VPN tunnel to ${location.city}, ${location.country}.")
+        } else {
+            showMessage("Selected VPN server: ${location.city}, ${location.country}.")
         }
     }
 
@@ -273,10 +630,17 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
         showMessage("Settings reset to secure defaults.")
     }
 
+    fun clearSecurityLogs() = viewModelScope.launch {
+        dao.clearSecurityLogs()
+        dao.clearFirewallLogs()
+        showMessage("Security logs cleared.")
+    }
+
     fun clearScanHistory() = viewModelScope.launch {
         dao.clearScanRecords()
         dao.clearSecurityAlerts()
-        showMessage("Scan history & alert log cleared.")
+        dao.clearSecurityLogs()
+        showMessage("Scan history & security logs cleared.")
     }
 
     fun deleteAllLocalUserData() = viewModelScope.launch {
@@ -288,7 +652,9 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
         dao.clearFirewallRules()
         dao.clearFirewallLogs()
         dao.clearSecurityAlerts()
+        dao.clearSecurityLogs()
         dao.clearVaultItems()
+        dao.clearLockedApps()
         scanner.removeSafeEicarTestFile()
         settingsRepo.resetAllSettings()
         showMessage("All locally stored user security data deleted.")
@@ -298,8 +664,15 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
     fun startScan(mode: ScanMode, targetUri: Uri? = null, onFinished: ((Long) -> Unit)? = null) {
         activeScanJob?.cancel()
         activeScanJob = viewModelScope.launch {
-            val sensitivity = settings.value.scanSensitivity
-            val record = scanner.runScan(mode, sensitivity, targetUri)
+            val cfg = settings.value
+            val record = scanner.runScan(mode, cfg.scanSensitivity, targetUri)
+            if (cfg.notificationsEnabled && record.status != "CANCELLED") {
+                SecurityNotificationManager.postScanResultNotification(
+                    context = app,
+                    record = record,
+                    isBackgroundScan = false
+                )
+            }
             onFinished?.invoke(record.id)
         }
     }
@@ -389,12 +762,14 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
     fun onVpnConsentGrantedAndStart() = viewModelScope.launch {
         settingsRepo.setFirewallEnabled(true)
         SentinelVpnService.startOrRefresh(app)
-        showMessage("SentinelGuard Local Firewall & Safe DNS started.")
+        networkMonitor.refreshNow()
+        showMessage("Protiron Local VPN & Safe DNS started.")
     }
 
     fun stopFirewallVpn() = viewModelScope.launch {
         settingsRepo.setFirewallEnabled(false)
         SentinelVpnService.stop(app)
+        networkMonitor.refreshNow()
         showMessage("Local Firewall stopped.")
     }
 
@@ -412,6 +787,19 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
                     blockWifi = blockWifi,
                     blockMobile = blockMobile,
                     isAllowRule = false
+                )
+            )
+            val channels = listOfNotNull(
+                if (blockWifi) "Wi-Fi" else null,
+                if (blockMobile) "Mobile Data" else null
+            ).joinToString(" & ")
+            dao.insertSecurityLog(
+                SecurityLogEntity(
+                    eventType = "BLOCKED_APP",
+                    title = "Blocked App: ${appInfo.appName}",
+                    target = appInfo.packageName,
+                    details = "Blocked network traffic on $channels via No-Root Firewall.",
+                    severity = "WARNING"
                 )
             )
         }
@@ -444,6 +832,20 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
                 protocol = type
             )
         )
+        if (!isAllow) {
+            val originHub = ThreatOriginAndLogAggregator.inferOriginHub(clean, type, "Firewall domain block")
+            dao.insertSecurityLog(
+                SecurityLogEntity(
+                    eventType = "BLOCKED_WEBSITE",
+                    title = "Blocked $type: $clean",
+                    target = clean,
+                    details = "Added custom block rule in Protiron Firewall.",
+                    severity = "CRITICAL",
+                    originCountryCode = originHub.code,
+                    originRegionName = originHub.regionName
+                )
+            )
+        }
         showMessage("Saved ${if (isAllow) "Allow" else "Block"} rule for '$clean'.")
     }
 
@@ -484,7 +886,12 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
     fun refreshWifiSecurity() = viewModelScope.launch {
         _isAnalyzingWifi.value = true
         _wifiReport.value = wifiAnalyzer.analyzeCurrentNetwork()
+        networkMonitor.refreshNow()
         _isAnalyzingWifi.value = false
+    }
+
+    fun dismissNetworkWarning() {
+        networkMonitor.dismissCurrentWarning()
     }
 
     fun runDeviceAudit() = viewModelScope.launch {
@@ -497,6 +904,33 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
         _installedApps.value = apps
         _privacySummaries.value = appAnalyzer.groupByPrivacyCategory(apps)
         _isLoadingApps.value = false
+        refreshBatteryOptimization(apps)
+    }
+
+    fun refreshBatteryOptimization(appsOverride: List<InstalledAppSecurityInfo>? = null) = viewModelScope.launch {
+        _isAnalyzingBattery.value = true
+        val appsList = appsOverride ?: _installedApps.value.ifEmpty {
+            val loaded = appAnalyzer.loadVisibleApps()
+            _installedApps.value = loaded
+            _privacySummaries.value = appAnalyzer.groupByPrivacyCategory(loaded)
+            loaded
+        }
+        _batteryReport.value = batteryAnalyzer.analyze(
+            visibleApps = appsList,
+            settings = settings.value,
+            vpnActive = vpnState.value.isActive
+        )
+        _isAnalyzingBattery.value = false
+    }
+
+    fun setPrivacyAppAudited(packageName: String, audited: Boolean, appName: String? = null) = viewModelScope.launch {
+        settingsRepo.setPrivacyAppAudited(packageName, audited)
+        if (appName != null) {
+            showMessage(
+                if (audited) "Marked '$appName' as audited."
+                else "Marked '$appName' for re-audit."
+            )
+        }
     }
 
     fun refreshRansomwareAudit() = viewModelScope.launch {
@@ -573,22 +1007,20 @@ class SentinelViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Computes genuine composite device security score (0..100) directly from:
-     * - Active unresolved threats (penalized strongly for confirmed / suspicious findings)
-     * - Real Device Security Audit score (OS patch, encryption, screen lock, root, ADB, etc.)
-     * - Active protection modules (Real-time shield, Web shield, Ransomware shield)
+     * Computes genuine composite device security health score (0..100%) directly from:
+     * - Current unresolved threats (40% weight)
+     * - App permissions risk & audit status (30% weight)
+     * - System settings & real Device Security Audit (30% weight)
      */
     fun computeCompositeSecurityScore(): Int {
-        val auditScore = _deviceAudit.value?.score ?: 70
-        val unresolved = activeThreats.value
-        val confirmedPenalty = unresolved.count { it.classification == "CONFIRMED_THREAT" } * 35
-        val suspiciousPenalty = unresolved.count { it.classification == "SUSPICIOUS" } * 15
-        val potentialPenalty = unresolved.count { it.classification == "POTENTIAL_RISK" } * 4
-        val cfg = settings.value
-        val modulePenalty = (if (!cfg.realTimeProtectionEnabled) 8 else 0) +
-            (if (!cfg.webShieldEnabled) 5 else 0) +
-            (if (!cfg.ransomwareShieldEnabled) 5 else 0)
-        return (auditScore - confirmedPenalty - suspiciousPenalty - potentialPenalty - modulePenalty).coerceIn(0, 100)
+        return SecurityHealthScoreCalculator.calculate(
+            activeThreats = activeThreats.value,
+            installedApps = _installedApps.value,
+            auditedPrivacyApps = auditedPrivacyApps.value,
+            deviceAudit = _deviceAudit.value,
+            settings = settings.value,
+            vpnActive = vpnState.value.isActive
+        ).overallPercentage
     }
 
     suspend fun getThreatById(id: Long): ThreatFindingEntity? = withContext(Dispatchers.IO) {

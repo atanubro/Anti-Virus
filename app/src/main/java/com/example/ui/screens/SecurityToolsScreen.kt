@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
@@ -83,7 +84,8 @@ fun SecurityToolsScreen(
     onOpenHistory: () -> Unit,
     onOpenDbUpdates: () -> Unit,
     onOpenInternetSecurity: () -> Unit,
-    onOpenPrivacyAdvisor: () -> Unit
+    onOpenPrivacyAdvisor: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     val generatedPassword by viewModel.generatedPassword.collectAsStateWithLifecycle()
     val pwdStrength by viewModel.passwordStrength.collectAsStateWithLifecycle()
@@ -143,9 +145,22 @@ fun SecurityToolsScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("Security Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Passwords, Breach k-Anonymity, SHA-256 Integrity, Keystore Vault & Reports", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("tools_back_btn")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Security Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("Passwords, Breach k-Anonymity, SHA-256 Integrity, Keystore Vault & Reports", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
             TabRow(selectedTabIndex = selectedTab) {

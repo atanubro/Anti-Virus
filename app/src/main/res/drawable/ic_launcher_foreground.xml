@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_launcher_shield_1796373847599"
+        android:drawable="@drawable/img_protiron_icon_1796546386378"
         android:gravity="center" />
 </layer-list>

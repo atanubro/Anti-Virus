@@ -202,4 +202,27 @@ class AppAndPrivacyAnalyzer(
             crypto.computeSha256(raw)
         }.getOrDefault("Unavailable")
     }
+
+    companion object {
+        val SENSITIVE_SENSOR_CATEGORIES: Set<PrivacyCategory> = setOf(
+            PrivacyCategory.CAMERA,
+            PrivacyCategory.MICROPHONE,
+            PrivacyCategory.LOCATION,
+            PrivacyCategory.BACKGROUND_LOCATION
+        )
+
+        fun filterSensitiveApps(
+            apps: List<InstalledAppSecurityInfo>,
+            requiredCategory: PrivacyCategory? = null
+        ): List<InstalledAppSecurityInfo> {
+            return apps.filter { app ->
+                when (requiredCategory) {
+                    null -> app.privacyCategories.any { it in SENSITIVE_SENSOR_CATEGORIES }
+                    PrivacyCategory.LOCATION -> PrivacyCategory.LOCATION in app.privacyCategories ||
+                        PrivacyCategory.BACKGROUND_LOCATION in app.privacyCategories
+                    else -> requiredCategory in app.privacyCategories
+                }
+            }
+        }
+    }
 }
